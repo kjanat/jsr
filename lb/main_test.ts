@@ -112,7 +112,7 @@ Deno.test("cached package pages and public assets do not spend the render quota"
   const overview = "https://jsr.io/@scope/pkg";
   const docs = overview + "/doc";
   const settings = overview + "/settings";
-  const chunk = "https://jsr.io/assets/client-entry-AbCd1234.js";
+  const chunk = "https://jsr.io/assets/chunks/client-entry-AbCd12345678.js";
   const logo = "https://jsr.io/logos/node.svg?__frsh_c=build";
   const renders: string[] = [];
   let frontendChecks = 0;

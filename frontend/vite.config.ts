@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { CSS } from "@deno/gfm";
 import { copy, ensureDir, walk } from "jsr:@std/fs@^1";
 import { dirname, join, relative } from "jsr:@std/path@^1";
+import { VITE_ASSETS_DIR } from "./asset_paths.ts";
 
 const MARKER =
   "/*! During the build process, the @deno/gfm CSS file is injected here. */";
@@ -124,6 +125,7 @@ function workerBundle(
 const wasm = wasmExternal();
 
 export default defineConfig({
+  build: { assetsDir: VITE_ASSETS_DIR },
   server: {
     port: 8000,
   },
