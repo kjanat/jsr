@@ -1,5 +1,6 @@
 // Copyright 2024 the JSR authors. All rights reserved. MIT license.
 
+import { frontendAssetCacheControl } from "../frontend/asset_paths.ts";
 import type { WorkerEnv } from "./types.ts";
 import {
   type ExecutionCtx,
@@ -265,17 +266,30 @@ async function handleFrontendRoute(
   isBot: boolean,
   ctx?: ExecutionCtx,
 ): Promise<Response> {
-  // Doc, diff, and source pages are the expensive renders scrapers walk;
-  // give them a stricter per-IP limit before the general frontend limit.
-  if (isDocsDiffSourceRoute(new URL(request.url).pathname)) {
-    const limited = await rateLimitGuard(request, env.DOCS_RATELIMIT);
-    if (limited) return limited;
+  const assetCacheControl = frontendAssetCacheControl(request);
+  let response: Response;
+  if (assetCacheControl) {
+    response = await fetchFrontendAsset(request, env, assetCacheControl);
+  } else {
+    // proxyToBackend consults its cache before calling this fetcher. Charge
+    // only when the request needs to reach the frontend renderer.
+    response = await proxyToBackend(
+      request,
+      {
+        async fetch(backendRequest) {
+          if (isDocsDiffSourceRoute(new URL(request.url).pathname)) {
+            const limited = await rateLimitGuard(request, env.DOCS_RATELIMIT);
+            if (limited) return limited;
+          }
+
+          const limited = await rateLimitGuard(request, env.FRONTEND_RATELIMIT);
+          return limited ?? await env.FRONTEND.fetch(backendRequest);
+        },
+      },
+      undefined,
+      ctx,
+    );
   }
-
-  const limited = await rateLimitGuard(request, env.FRONTEND_RATELIMIT);
-  if (limited) return limited;
-
-  const response = await proxyToBackend(request, env.FRONTEND, undefined, ctx);
 
   setSecurityHeaders(response, FRONTEND);
   setDebugHeaders(response, {
@@ -286,12 +300,31 @@ async function handleFrontendRoute(
   return response;
 }
 
+async function fetchFrontendAsset(
+  request: Request,
+  env: WorkerEnv,
+  cacheControl: string,
+): Promise<Response> {
+  const headers = new Headers(request.headers);
+  headers.delete("Cookie");
+  headers.delete("Authorization");
+
+  // The frontend serves these paths directly from its ASSETS binding.
+  // Preserve conditional requests and update caching on successful responses.
+  const asset = await env.FRONTEND.fetch(
+    new Request(request, { headers, redirect: "manual" }),
+  );
+  const response = new Response(asset.body, asset);
+  if (response.ok || response.status === 304) {
+    response.headers.set("Cache-Control", cacheControl);
+  }
+  return response;
+}
+
 /**
  * Per-IP rate limit, keyed on the real client IP (`CF-Connecting-IP`) at the
- * edge. Applied only to frontend routes — module files (R2), the API, and npm
- * compat are never rate-limited here. Callers pass the binding to enforce:
- * the general `FRONTEND_RATELIMIT` for all frontend routes, or the stricter
- * `DOCS_RATELIMIT` for the expensive doc/diff/source pages.
+ * edge. The frontend render path uses the general `FRONTEND_RATELIMIT`
+ * and also the stricter `DOCS_RATELIMIT` for doc/diff/source pages.
  */
 async function rateLimitGuard(
   request: Request,
@@ -302,15 +335,14 @@ async function rateLimitGuard(
   if (!ip) return null;
   const { success } = await limiter.limit({ key: ip });
   if (success) return null;
-  const response = new Response("Too Many Requests", {
+  return new Response("Too Many Requests", {
     status: 429,
     headers: {
       "Content-Type": "text/plain",
       "Retry-After": "60",
+      "Cache-Control": "no-store",
     },
   });
-  setSecurityHeaders(response, FRONTEND);
-  return response;
 }
 
 /**

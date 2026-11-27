@@ -6,6 +6,7 @@
 // the Fresh app. See that module for why this is a globalThis hop
 // rather than a regular module-level setter.
 import server from "./_fresh/server.js";
+import { frontendAssetCacheControl } from "./asset_paths.ts";
 import { setWorkerEnv } from "./utils/worker_env.ts";
 
 interface Fetcher {
@@ -14,6 +15,9 @@ interface Fetcher {
 
 export default {
   fetch(request: Request, env: { ASSETS: Fetcher; LB: Fetcher }) {
+    if (frontendAssetCacheControl(request)) {
+      return env.ASSETS.fetch(request);
+    }
     setWorkerEnv({ assets: env.ASSETS, lb: env.LB });
     return server.fetch(request);
   },

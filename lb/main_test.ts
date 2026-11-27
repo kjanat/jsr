@@ -107,3 +107,125 @@ Deno.test("route rejects the reserved bucket-cache namespace", async () => {
   );
   assertEquals(res.status, 502);
 });
+
+Deno.test("cached package pages and public assets do not spend the render quota", async () => {
+  const overview = "https://jsr.io/@scope/pkg";
+  const docs = overview + "/doc";
+  const settings = overview + "/settings";
+  const chunk = "https://jsr.io/assets/client-entry-AbCd1234.js";
+  const logo = "https://jsr.io/logos/node.svg?__frsh_c=build";
+  const renders: string[] = [];
+  let frontendChecks = 0;
+  let docsChecks = 0;
+  let docsCached = false;
+  const cacheDescriptor = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: {
+      default: {
+        match(req: Request) {
+          if (
+            req.url === overview || req.url === settings ||
+            (req.url === docs && docsCached)
+          ) {
+            return Promise.resolve(new Response("cached anonymous page"));
+          }
+          return Promise.resolve(undefined);
+        },
+      },
+    },
+  });
+
+  const bucket: PartialBucket = {
+    get: () => {
+      throw new Error("unexpected R2 get");
+    },
+    head: () => {
+      throw new Error("unexpected R2 head");
+    },
+  };
+  const env: WorkerEnv = {
+    ROOT_DOMAIN: "jsr.io",
+    API_DOMAIN: "api.jsr.io",
+    NPM_DOMAIN: "npm.jsr.io",
+    REGISTRY_API_URL: "https://api.invalid",
+    MODULES_BUCKET: bucket,
+    NPM_BUCKET: bucket,
+    FRONTEND_RATELIMIT: {
+      limit({ key }) {
+        assertEquals(key, "192.0.2.1");
+        return Promise.resolve({ success: ++frontendChecks <= 2 });
+      },
+    },
+    DOCS_RATELIMIT: {
+      limit() {
+        return Promise.resolve({ success: ++docsChecks === 1 });
+      },
+    },
+    FRONTEND: {
+      fetch(req: Request) {
+        if (req.url === chunk || req.url === logo) {
+          assertEquals(req.headers.get("Cookie"), null);
+          assertEquals(req.headers.get("Authorization"), null);
+          assertEquals(req.headers.get("If-None-Match"), '"asset"');
+          return Promise.resolve(new Response(null, { status: 304 }));
+        }
+        renders.push(req.url);
+        return Promise.resolve(new Response("rendered"));
+      },
+    } as Fetcher,
+  };
+  const request = (url: string, headers?: HeadersInit) => {
+    const allHeaders = new Headers(headers);
+    allHeaders.set("CF-Connecting-IP", "192.0.2.1");
+    return route(new Request(url, { headers: allHeaders }), env);
+  };
+
+  try {
+    // Real misses still consume both limits for Docs and only the general
+    // limit for Settings. The authenticated request cannot reuse anonymous HTML.
+    assertEquals(await (await request(docs)).text(), "rendered");
+    assertEquals((await request(docs)).status, 429);
+    const privatePage = await request(settings, { Cookie: "token=test" });
+    assertEquals(await privatePage.text(), "rendered");
+    assertEquals(privatePage.headers.get("Cache-Control"), "private, no-store");
+
+    const denied = await request(overview + "/versions");
+    assertEquals(denied.status, 429);
+    assertEquals(denied.headers.get("Retry-After"), "60");
+    assertEquals(await denied.text(), "Too Many Requests");
+
+    docsCached = true;
+    assertEquals(await (await request(docs)).text(), "cached anonymous page");
+
+    // Initial navigation and eight reloads still work with an exhausted quota.
+    for (let load = 0; load <= 8; load++) {
+      const page = await request(overview);
+      assertEquals(page.status, 200);
+      assertEquals(await page.text(), "cached anonymous page");
+      for (
+        const [url, cacheControl] of [
+          [chunk, "public, max-age=31536000, immutable"],
+          [logo, "public, max-age=3600"],
+        ]
+      ) {
+        const asset = await request(url, {
+          Cookie: "token=test",
+          Authorization: "Bearer test",
+          "If-None-Match": '"asset"',
+        });
+        assertEquals(asset.status, 304);
+        assertEquals(asset.headers.get("Cache-Control"), cacheControl);
+      }
+    }
+    assertEquals(renders, [docs, settings]);
+    assertEquals(frontendChecks, 3);
+    assertEquals(docsChecks, 2);
+  } finally {
+    if (cacheDescriptor) {
+      Object.defineProperty(globalThis, "caches", cacheDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "caches");
+    }
+  }
+});
