@@ -2,45 +2,37 @@
 import { assertEquals } from "jsr:@std/assert@1.0.15";
 import { frontendAssetCacheControl } from "./asset_paths.ts";
 
-Deno.test("frontend/static files and directories have a bounded cache lifetime", async () => {
-  const staticDir = new URL("./static/", import.meta.url);
-  for await (const entry of Deno.readDir(staticDir)) {
-    // Any filename beneath a public directory should use the same policy.
-    const path = entry.isDirectory
-      ? `${entry.name}/nested/file.xyz`
-      : entry.name;
-    const request = new Request(new URL(path, "https://jsr.io"));
-    assertEquals(
-      frontendAssetCacheControl(request),
-      "public, max-age=3600",
-      path,
-    );
-  }
-});
+Deno.test("root files match exactly and static directories own their subtree", () => {
+  const roots = ["release notes.xml", "brand art/"];
+  const policy = (path: string) =>
+    frontendAssetCacheControl(new Request("https://jsr.io" + path), roots);
 
-Deno.test("asset routing respects methods and public path boundaries", () => {
+  assertEquals(policy("/release%20notes.xml?v=1"), "public, max-age=3600");
+  assertEquals(policy("/brand%20art/nested/icon.svg"), "public, max-age=3600");
   for (
     const path of [
+      "/release%20notes.xml/edit",
+      "/brand%20art",
+      "/brand%20art-preview/icon.svg",
+      "/brand%20art%2F",
+      "/bad%/icon.svg",
       "/@scope/pkg/1.0.0/assets/index.js",
       "/assets-preview/index.js",
-      "/fonts-preview/file.woff2",
-      "/logo.svg/edit",
       "/_jsr_docs/about.md",
     ]
   ) {
-    assertEquals(
-      frontendAssetCacheControl(new Request("https://jsr.io" + path)),
-      null,
-      path,
-    );
+    assertEquals(policy(path), null, path);
   }
+});
+
+Deno.test("only safe methods use the asset path", () => {
   const asset = "https://jsr.io/assets/chunks/editor-123456789abc.wasm?v=1";
   assertEquals(
-    frontendAssetCacheControl(new Request(asset, { method: "POST" })),
+    frontendAssetCacheControl(new Request(asset, { method: "POST" }), []),
     null,
   );
   assertEquals(
-    frontendAssetCacheControl(new Request(asset, { method: "HEAD" })),
+    frontendAssetCacheControl(new Request(asset, { method: "HEAD" }), []),
     "public, max-age=31536000, immutable",
   );
 });

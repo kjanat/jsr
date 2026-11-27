@@ -18,6 +18,7 @@ export interface WorkerEnv {
   // The frontend is a sibling Cloudflare Worker, wired up via a service
   // binding rather than an HTTP URL so traffic stays inside Cloudflare.
   FRONTEND: Fetcher;
+  PUBLIC_ASSET_ROOTS: string[];
 
   ROOT_DOMAIN: string;
   API_DOMAIN: string;

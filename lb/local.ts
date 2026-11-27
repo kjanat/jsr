@@ -23,6 +23,10 @@ const PUBLISHING_BUCKET = Deno.env.get("PUBLISHING_BUCKET") ?? "publishing";
 const ROOT_DOMAIN = Deno.env.get("ROOT_DOMAIN") ?? "jsr.test";
 const API_DOMAIN = Deno.env.get("API_DOMAIN") ?? "api.jsr.test";
 const NPM_DOMAIN = Deno.env.get("NPM_DOMAIN") ?? "npm.jsr.test";
+const publicAssetRoots = Array.from(
+  Deno.readDirSync(new URL("../frontend/static/", import.meta.url)),
+  (entry) => entry.isDirectory ? entry.name + "/" : entry.name,
+);
 // No fallback registry unless explicitly opted into: defaulting to production
 // jsr.io would transparently serve any local bucket miss from production,
 // masking missing-upload bugs and making local behavior network-dependent.
@@ -207,6 +211,7 @@ function handler(req: Request): Promise<Response> {
   return main.fetch(req, {
     REGISTRY_API_URL,
     FRONTEND: frontendShim,
+    PUBLIC_ASSET_ROOTS: publicAssetRoots,
     MODULES_BUCKET: new R2BucketShim(MODULES_BUCKET),
     NPM_BUCKET: new R2BucketShim(NPM_BUCKET),
     ROOT_DOMAIN,

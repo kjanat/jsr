@@ -14,8 +14,11 @@ interface Fetcher {
 }
 
 export default {
-  fetch(request: Request, env: { ASSETS: Fetcher; LB: Fetcher }) {
-    if (frontendAssetCacheControl(request)) {
+  fetch(
+    request: Request,
+    env: { ASSETS: Fetcher; LB: Fetcher; PUBLIC_ASSET_ROOTS: string[] },
+  ) {
+    if (frontendAssetCacheControl(request, env.PUBLIC_ASSET_ROOTS)) {
       return env.ASSETS.fetch(request);
     }
     setWorkerEnv({ assets: env.ASSETS, lb: env.LB });

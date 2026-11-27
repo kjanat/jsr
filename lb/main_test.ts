@@ -79,6 +79,7 @@ Deno.test("route rejects the reserved bucket-cache namespace", async () => {
   const env: WorkerEnv = {
     REGISTRY_API_URL: "https://api.invalid/",
     FRONTEND: { fetch: unreachable("frontend") } as unknown as Fetcher,
+    PUBLIC_ASSET_ROOTS: [],
     ROOT_DOMAIN: "jsr.io",
     API_DOMAIN: "api.jsr.io",
     NPM_DOMAIN: "npm.jsr.io",
@@ -113,7 +114,7 @@ Deno.test("cached package pages and public assets do not spend the render quota"
   const docs = overview + "/doc";
   const settings = overview + "/settings";
   const chunk = "https://jsr.io/assets/chunks/client-entry-AbCd12345678.js";
-  const logo = "https://jsr.io/logos/node.svg?__frsh_c=build";
+  const logo = "https://jsr.io/brand/node.svg?__frsh_c=build";
   const renders: string[] = [];
   let frontendChecks = 0;
   let docsChecks = 0;
@@ -151,6 +152,7 @@ Deno.test("cached package pages and public assets do not spend the render quota"
     REGISTRY_API_URL: "https://api.invalid",
     MODULES_BUCKET: bucket,
     NPM_BUCKET: bucket,
+    PUBLIC_ASSET_ROOTS: ["brand/"],
     FRONTEND_RATELIMIT: {
       limit({ key }) {
         assertEquals(key, "192.0.2.1");

@@ -21,6 +21,18 @@
 // so the worker reuses the same `var.*` and tfvars values terraform
 // uses everywhere else.
 
+locals {
+  # A root file matches exactly; a directory owns paths below its trailing slash.
+  public_asset_roots = distinct([
+    for path in fileset("${path.module}/../frontend/static", "**") : regex("^[^/]+/?", path)
+  ])
+  public_asset_roots_binding = {
+    type = "json"
+    name = "PUBLIC_ASSET_ROOTS"
+    json = jsonencode(local.public_asset_roots)
+  }
+}
+
 resource "cloudflare_worker" "jsr_frontend" {
   account_id = var.cloudflare_account_id
   name       = "${var.gcp_project}-jsr-frontend"
@@ -77,6 +89,7 @@ resource "cloudflare_worker_version" "jsr_frontend" {
   }
 
   bindings = [
+    local.public_asset_roots_binding,
     {
       type = "assets"
       name = "ASSETS"

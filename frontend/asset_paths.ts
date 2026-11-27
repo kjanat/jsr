@@ -4,37 +4,25 @@
 // belong in frontend/static, outside this directory.
 export const VITE_ASSETS_DIR = "assets";
 
-// Only these public namespaces belong to the ASSETS binding. Other paths
-// can be application pages even when they look like files (e.g. package docs).
-const publicDirectories = [
-  "/fonts/",
-  "/images/",
-  "/logos/",
-  "/schema/",
-  "/scripts/",
-];
-const publicFiles = new Set([
-  "/favicon.ico",
-  "/logo-animated.svg",
-  "/logo-square.svg",
-  "/logo.png",
-  "/logo.svg",
-  "/opensearch.xml",
-  "/robots.txt",
-]);
-
-export function frontendAssetCacheControl(request: Request): string | null {
+export function frontendAssetCacheControl(
+  request: Request,
+  publicAssetRoots: readonly string[],
+): string | null {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
 
   const { pathname } = new URL(request.url);
   if (pathname.startsWith(`/${VITE_ASSETS_DIR}/`)) {
     return "public, max-age=31536000, immutable";
   }
-  if (
-    publicFiles.has(pathname) ||
-    publicDirectories.some((prefix) => pathname.startsWith(prefix))
-  ) {
-    return "public, max-age=3600";
+  // Compare the first URL segment to the names from frontend/static.
+  const [, root, child] = pathname.split("/", 3);
+  let name: string;
+  try {
+    name = decodeURIComponent(root);
+  } catch {
+    return null;
   }
-  return null;
+  if (name.includes("/")) return null;
+  const key = child === undefined ? name : name + "/";
+  return publicAssetRoots.includes(key) ? "public, max-age=3600" : null;
 }

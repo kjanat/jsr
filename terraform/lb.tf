@@ -28,6 +28,7 @@ resource "cloudflare_workers_script" "jsr_lb" {
   }
 
   bindings = [
+    local.public_asset_roots_binding,
     {
       type    = "analytics_engine"
       name    = "DOWNLOADS"

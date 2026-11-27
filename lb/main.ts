@@ -266,7 +266,10 @@ async function handleFrontendRoute(
   isBot: boolean,
   ctx?: ExecutionCtx,
 ): Promise<Response> {
-  const assetCacheControl = frontendAssetCacheControl(request);
+  const assetCacheControl = frontendAssetCacheControl(
+    request,
+    env.PUBLIC_ASSET_ROOTS,
+  );
   let response: Response;
   if (assetCacheControl) {
     response = await fetchFrontendAsset(request, env, assetCacheControl);
